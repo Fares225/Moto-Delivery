@@ -47,6 +47,8 @@ html,body{width:100%;height:100%;overflow:hidden;background:#050a14;color:var(--
 .mbox .sub{color:var(--mut);margin:0 0 22px;font-size:15px}
 .big{width:100%;padding:16px;border:0;border-radius:16px;background:linear-gradient(135deg,#ffc542,#ff8a1c);color:#111;font-size:19px;font-weight:900;cursor:pointer;box-shadow:0 12px 32px rgba(255,160,40,.35);transition:transform .15s}
 .big:active{transform:scale(.98)}
+.ghost{width:100%;margin-top:10px;padding:12px;border-radius:14px;border:1px solid var(--line);background:rgba(255,255,255,.04);color:var(--ink);font-size:14px;font-weight:700;cursor:pointer;font-family:inherit}
+.ghost:disabled{opacity:.5;cursor:default}
 .keys{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin-top:20px}
 .keys span{background:rgba(255,255,255,.05);border:1px solid var(--line);border-radius:10px;padding:6px 10px;font-size:13px;color:var(--mut)}
 kbd{display:inline-block;background:#1b2338;border-radius:6px;padding:1px 6px;margin-inline-end:4px;color:var(--ink);font-family:inherit;font-weight:700}
@@ -69,6 +71,8 @@ kbd{display:inline-block;background:#1b2338;border-radius:6px;padding:1px 6px;ma
 .tile:nth-of-type(2){background:linear-gradient(135deg,#3ddc84,#1a9e78)}
 .tile:nth-of-type(3){background:linear-gradient(135deg,#5aa8ff,#3b5bdb)}
 .tile:nth-of-type(4){background:linear-gradient(135deg,#b97bff,#7a3cc9)}
+.tile:nth-of-type(5){background:linear-gradient(135deg,#2dd4bf,#0ea5e9)}
+.tile:nth-of-type(6){background:linear-gradient(135deg,#f5d060,#d98a00)}
 .tile .badge{position:absolute;top:10px;left:10px;background:#fff;color:#c0392b;border-radius:999px;font-size:12px;font-weight:800;min-width:24px;padding:1px 7px;display:none;text-align:center}
 #app{display:none;flex-direction:column;flex:1;min-height:0;padding-top:12px}
 #app.show{display:flex}
@@ -173,12 +177,14 @@ button.act:disabled{background:#2a3350;color:#7d88a3}
     <h1>Moto Delivery</h1>
     <p class="sub">وصّل الأكل في شوارع القاهرة</p>
     <button id="play" class="big">ابدأ الشغل</button>
+    <button id="gbtn" class="ghost">🔐 سجّل بجوجل عشان لوحة المتصدرين</button>
     <div class="keys">
       <span><kbd>W</kbd>غاز</span>
       <span><kbd>S</kbd>فرامل</span>
       <span><kbd>A</kbd><kbd>D</kbd>لف</span>
       <span><kbd>P</kbd>الموبايل</span>
       <span><kbd>G</kbd>الخريطة</span>
+      <span><kbd>M</kbd>الصوت</span>
     </div>
     <p class="touch">📱 على الموبايل: اضغط مع الاستمرار = غاز · اسحب يمين/شمال = لف · اسحب لتحت = فرامل · الخريطة الصغيرة = الموبايل</p>
   </div>
@@ -192,6 +198,8 @@ button.act:disabled{background:#2a3350;color:#7d88a3}
       <button class="tile" data-app="orders"><span>🛵</span>الطلبات<i class="badge" id="badge"></i></button>
       <button class="tile" data-app="map"><span>🗺️</span>الخريطة</button>
       <button class="tile" data-app="shops"><span>🏪</span>المحلات والمطاعم</button>
+      <button class="tile" data-app="upg"><span>🛠️</span>الترقيات</button>
+      <button class="tile" data-app="lb"><span>🏆</span>المتصدرين</button>
       <button class="tile" data-app="stats"><span>📊</span>الإحصائيات</button>
     </div>
     <div id="app">
@@ -210,7 +218,8 @@ const BLOCK = 60, ROAD = 14, GRID = 6, HALF = BLOCK*GRID/2, SIDE = 9, VIS = 70, 
 
 const keys = {};
 const touch = {gas:false, brake:false, steer:0};
-const game = {started:false, money:0, damage:0, active:null, avail:[], orderId:1, timeLeft:0, delivered:0, earned:0, dmgTotal:0};
+const game = {started:false, money:0, damage:0, active:null, avail:[], orderId:1, timeLeft:0, delivered:0, earned:0, dmgTotal:0, best:0, tutDone:false, up:{speed:0, handle:0, box:0}, shake:0, braking:false, top:[]};
+function maxV(){ return MAX_V + game.up.speed*2.5; }
 const bike = {x:-HALF+2*BLOCK, z:-HALF+2*BLOCK, a:0, v:0, lean:0};
 const buildings = [];   // collision + drawing boxes: {x0,x1,z0,z1,kiosk?,col?}
 const restaurants = []; // food kiosks
@@ -219,7 +228,7 @@ const customers = [];
 const cars = [];
 let phoneOpen = false, appName = null, hitCD = 0, camT = 0;
 
-const TITLES = {orders:'الطلبات', map:'الخريطة', shops:'المحلات والمطاعم', stats:'الإحصائيات'};
+const TITLES = {orders:'الطلبات', map:'الخريطة', shops:'المحلات والمطاعم', upg:'الترقيات', lb:'المتصدرين', stats:'الإحصائيات'};
 const FOOD = [
   {name:'أبو طارق', sub:'كشري', bg:'#c0392b'},
   {name:'فلفلة', sub:'مصري', bg:'#d35400'},
@@ -252,7 +261,7 @@ sun.position.set(120, 180, 60); sun.castShadow = true;
 sun.shadow.mapSize.set(1024,1024);
 Object.assign(sun.shadow.camera, {left:-120, right:120, top:120, bottom:-120, far:500});
 scene.add(sun); scene.add(sun.target);
-scene.add(new THREE.HemisphereLight(0x9fb8e0, 0x2a2430, 0.75));
+const hemi = new THREE.HemisphereLight(0x9fb8e0, 0x2a2430, 0.75); scene.add(hemi);
 
 const mat = c => new THREE.MeshLambertMaterial({color:c});
 function addBox(parent,w,h,d,c,x,y,z){ const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), mat(c)); m.position.set(x,y,z); m.castShadow = true; m.receiveShadow = true; parent.add(m); return m; }
@@ -432,7 +441,7 @@ FOOD.forEach(f => makeKiosk(f, true));
 SHOPS.forEach(s => makeKiosk(s, false));
 for (let i = 0; i < 16; i++){
   const s = spotOnSidewalk();
-  customers.push({x:s.x, z:s.z});
+  customers.push({x:s.x, z:s.z, name:'عميل'});
 }
 
 // pickup & drop markers
@@ -454,34 +463,60 @@ function chevTex(){
   for (const y of [24, 88]){ g.beginPath(); g.moveTo(12, y+26); g.lineTo(32, y); g.lineTo(52, y+26); g.stroke(); }
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
 }
-const chevT = chevTex();
+const chevBase = chevTex();
+const SEG_POOL = 6;
 const routeGeo = new THREE.PlaneGeometry(1.5, 1); routeGeo.rotateX(-Math.PI/2);
 const routeGlowGeo = new THREE.PlaneGeometry(4, 1); routeGlowGeo.rotateX(-Math.PI/2);
-const routeMain = new THREE.Mesh(routeGeo, new THREE.MeshBasicMaterial({map: chevT, color: 0xffb020, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending}));
-const routeGlow = new THREE.Mesh(routeGlowGeo, new THREE.MeshBasicMaterial({color: 0xffb020, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending}));
-routeMain.visible = false; routeGlow.visible = false;
-routeMain.renderOrder = routeGlow.renderOrder = 5;
-scene.add(routeMain); scene.add(routeGlow);
-function updateRoute(t, dt){
-  if (!game.started || !game.active){ routeMain.visible = routeGlow.visible = false; return; }
-  const phase = game.active.phase === 'pick' ? 'pick' : 'drop';
-  const tgt = phase === 'pick' ? game.active.r : game.active.c;
-  const dx = tgt.x - bike.x, dz = tgt.z - bike.z, L = Math.hypot(dx, dz);
-  if (L < 2){ routeMain.visible = routeGlow.visible = false; return; }
-  const col = phase === 'pick' ? 0xffb020 : 0x3ddc84;
-  routeMain.material.color.setHex(col); routeGlow.material.color.setHex(col);
-  const ang = Math.atan2(dx, dz);
-  const cx = bike.x + dx/2, cz = bike.z + dz/2;
-  for (const m of [routeMain, routeGlow]){
-    m.visible = true;
-    m.position.set(cx, 0.25, cz);
-    m.rotation.y = ang;
-    m.scale.set(1, 1, L);
+const segs = [];
+for (let i = 0; i < SEG_POOL; i++){
+  const tex = chevBase.clone(); tex.needsUpdate = true;
+  const main = new THREE.Mesh(routeGeo, new THREE.MeshBasicMaterial({map: tex, color: 0xffb020, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending}));
+  const glow = new THREE.Mesh(routeGlowGeo, new THREE.MeshBasicMaterial({color: 0xffb020, transparent: true, opacity: 0.2, depthWrite: false, blending: THREE.AdditiveBlending}));
+  main.renderOrder = glow.renderOrder = 5; main.visible = glow.visible = false;
+  scene.add(main); scene.add(glow);
+  segs.push({main, glow, tex});
+}
+// road-following path: bike -> nearest intersection -> along grid -> nearest intersection -> target
+function routePoints(tgt){
+  const clamp = v => Math.max(-HALF, Math.min(HALF, v));
+  const near = v => clamp(Math.round((v + HALF)/BLOCK)*BLOCK - HALF);
+  const sN = {x: near(bike.x), z: near(bike.z)}, tN = {x: near(tgt.x), z: near(tgt.z)};
+  const pts = [{x: bike.x, z: bike.z}];
+  if (sN.x !== tN.x || sN.z !== tN.z){
+    pts.push(sN);
+    if (sN.x !== tN.x && sN.z !== tN.z) pts.push({x: tN.x, z: sN.z});
+    pts.push(tN);
   }
-  routeMain.material.opacity = 0.75 + 0.25*Math.sin(t*5);
-  chevT.repeat.set(1, L/6);
-  chevT.offset.y = -(t*1.2) % 1;
-  routeGlow.material.opacity = 0.18 + 0.08*Math.sin(t*3);
+  pts.push({x: tgt.x, z: tgt.z});
+  return pts;
+}
+function updateRoute(t){
+  if (!game.started || !game.active){ for (const e of segs){ e.main.visible = e.glow.visible = false; } return; }
+  const cs = game.active.stops[game.active.si];
+  const phase = cs.kind === 'pick' ? 'pick' : 'drop';
+  const tgt = cs;
+  const pts = routePoints(tgt);
+  const col = phase === 'pick' ? 0xffb020 : 0x3ddc84;
+  let k = 0;
+  for (let i = 0; i < pts.length - 1 && k < SEG_POOL; i++){
+    const a = pts[i], b = pts[i+1];
+    const dx = b.x - a.x, dz = b.z - a.z, L = Math.hypot(dx, dz);
+    if (L < 0.5) continue;
+    const e = segs[k++];
+    const ang = Math.atan2(dx, dz);
+    for (const m of [e.main, e.glow]){
+      m.visible = true;
+      m.position.set(a.x + dx/2, 0.25, a.z + dz/2);
+      m.rotation.y = ang;
+      m.scale.set(1, 1, L);
+      m.material.color.setHex(col);
+    }
+    e.tex.repeat.set(1, L/6);
+    e.tex.offset.y = -(t*1.2) % 1;
+    e.main.material.opacity = 0.75 + 0.25*Math.sin(t*5);
+    e.glow.material.opacity = 0.18 + 0.08*Math.sin(t*3);
+  }
+  for (; k < SEG_POOL; k++){ segs[k].main.visible = segs[k].glow.visible = false; }
 }
 // NPC traffic
 const CAR_COLS = [0xc0392b,0x2980b9,0xecf0f1,0x1c1c1c,0xf1c40f,0x27ae60,0x8e44ad];
@@ -496,9 +531,25 @@ function makeCar(){
   cars.push(c);
 }
 for (let i = 0; i < 8; i++) makeCar();
+const CYCLE = 20;
+function axisGreen(axis, t){ return axis === 'x' ? t < 9 : (t >= 10 && t < 19); }
+function nextLineAhead(axis, pos, dir){
+  let best = null;
+  for (let i = 0; i <= GRID; i++){
+    const g = -HALF + i*BLOCK, d = (g - pos) * dir;
+    if (d > 0.5 && (best === null || d < best.d)) best = {d};
+  }
+  return best;
+}
 function updateCars(dt){
+  const t = (performance.now()/1000) % CYCLE;
   for (const c of cars){
-    c.pos += c.dir * c.v * dt;
+    if (c.cur === undefined) c.cur = c.v;
+    let target = c.v;
+    const ahead = nextLineAhead(c.axis, c.pos, c.dir);
+    if (ahead && ahead.d < 16 && !axisGreen(c.axis, t)) target = ahead.d < 9 ? 0 : c.v*0.5;
+    c.cur += Math.max(-12*dt, Math.min(6*dt, target - c.cur));
+    c.pos += c.dir * c.cur * dt;
     if (c.pos > HALF + 30) c.pos = -HALF - 30;
     if (c.pos < -HALF - 30) c.pos = HALF + 30;
     const lane = c.dir * 3.4;
@@ -511,8 +562,58 @@ function updateCars(dt){
     }
     c.cx = c.g.position.x; c.cz = c.g.position.z;
   }
+  // traffic lights colour
+  const xc = t < 9 ? 0x3ddc84 : (t < 10 ? 0xffb020 : 0xff3b3b);
+  const zc = t < 10 ? 0xff3b3b : (t < 19 ? 0x3ddc84 : 0xffb020);
+  for (const L of lights){ L.sx.material.color.setHex(xc); L.sz.material.color.setHex(zc); }
+  // pedestrians
+  for (const w of walkers) stepWalker(w, dt);
 }
-
+// traffic lights at intersections
+const lightGeo = new THREE.SphereGeometry(0.32, 10, 8), lights = [];
+for (let i = 0; i <= GRID; i++) for (let j = 0; j <= GRID; j++){
+  const px = -HALF + i*BLOCK + ROAD/2 + 1.5, pz = -HALF + j*BLOCK + ROAD/2 + 1.5;
+  if (px > HALF || pz > HALF) continue;
+  const sx = new THREE.Mesh(lightGeo, new THREE.MeshBasicMaterial({color: 0x3ddc84}));
+  sx.position.set(px + 0.9, 5.4, pz); scene.add(sx);
+  const sz = new THREE.Mesh(lightGeo, new THREE.MeshBasicMaterial({color: 0xff3b3b}));
+  sz.position.set(px, 5.4, pz + 0.9); scene.add(sz);
+  lights.push({sx, sz});
+}
+// pedestrians pacing on the sidewalks
+const walkers = [];
+for (let k = 0; k < 10; k++){
+  const g = new THREE.Group();
+  const shirt = [0x2c3e50, 0xc0392b, 0x16a085, 0x8e44ad, 0xf39c12][k % 5];
+  addBox(g, 0.5, 0.9, 0.3, shirt, 0, 1.0, 0);
+  addBox(g, 0.22, 0.8, 0.22, 0x2c2f38, -0.12, 0.4, 0);
+  addBox(g, 0.22, 0.8, 0.22, 0x2c2f38, 0.12, 0.4, 0);
+  const hd = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 6), mat(0xe0b08a)); hd.position.set(0, 1.7, 0); g.add(hd);
+  scene.add(g);
+  const axis = k % 2 ? 'x' : 'z';
+  const along = -HALF + Math.floor(Math.random()*GRID)*BLOCK + BLOCK*(0.3 + Math.random()*0.4);
+  const line = -HALF + Math.floor(Math.random()*(GRID+1))*BLOCK + (Math.random() < 0.5 ? -9.5 : 9.5);
+  walkers.push({g, axis, line, pos: along, dir: Math.random() < 0.5 ? 1 : -1, v: 1.3 + Math.random()*0.5});
+}
+function inKiosk(x, z, m){
+  return buildings.some(b => b.kiosk && x > b.x0 - m && x < b.x1 + m && z > b.z0 - m && z < b.z1 + m);
+}
+function inZone(v){
+  for (let i = 0; i <= GRID; i++){ if (Math.abs(v - (-HALF + i*BLOCK)) < 8.5) return true; }
+  return false;
+}
+function stepWalker(w, dt){
+  const np = w.pos + w.dir*w.v*dt;
+  const pt = (p) => w.axis === 'x' ? [p, w.line] : [w.line, p];
+  const [nx, nz] = pt(np), [cx, cz] = pt(w.pos);
+  const freeNow = !inZone(w.pos) && !inKiosk(cx, cz, 1.2);
+  const blocked = inZone(np) || inKiosk(nx, nz, 1.2);
+  if (freeNow && blocked) w.dir = -w.dir;
+  else w.pos = np;
+  if (Math.abs(w.pos) > HALF + 10) w.dir = -w.dir;
+  w.g.position.set(w.axis === 'x' ? w.pos : w.line, 0, w.axis === 'x' ? w.line : w.pos);
+  w.g.rotation.y = w.axis === 'x' ? (w.dir > 0 ? Math.PI/2 : -Math.PI/2) : (w.dir > 0 ? 0 : Math.PI);
+}
 // motorcycle
 const bikeGroup = new THREE.Group(); scene.add(bikeGroup);
 const bikeBody = new THREE.Group(); bikeGroup.add(bikeBody);
@@ -538,12 +639,34 @@ addBox(bikeBody, 0.25, 0.14, 0.05, 0xfff3c8, 0, 0.9, 1.0);
 // ---------- orders ----------
 function dist(a,b){ return Math.hypot(a.x-b.x, a.z-b.z); }
 const PICK_R = 7, DROP_R = 7;
+function farFrom(list, p, minD){
+  for (let t = 0; t < 40; t++){
+    const q = list[Math.floor(Math.random()*list.length)];
+    if (q !== p && (!p || dist(p,q) >= minD)) return q;
+  }
+  return list.find(q => q !== p) || list[0];
+}
 function makeOrder(){
+  const roll = Math.random();
   const r = restaurants[Math.floor(Math.random()*restaurants.length)];
-  let c = customers[Math.floor(Math.random()*customers.length)];
-  let tries = 0; while (dist(r,c) < 60 && tries++ < 25) c = customers[Math.floor(Math.random()*customers.length)];
-  const d = dist(r,c);
-  return {id: game.orderId++, r, c, d, pay: Math.round(18 + d*0.22), limit: Math.round(40 + d/4.5)};
+  const pickStop = k => ({kind:'pick', x:k.x, z:k.z, name:k.name});
+  const dropStop = k => ({kind:'drop', x:k.x, z:k.z, name:k.name || 'عميل'});
+  let stops;
+  if (roll < 0.6){                       // one pickup, one drop
+    stops = [pickStop(r), dropStop(farFrom(customers, r, 60))];
+  } else if (roll < 0.85){               // two pickups, one drop
+    const r2 = farFrom(restaurants, r, 40);
+    stops = [pickStop(r), pickStop(r2), dropStop(farFrom(customers, r2, 60))];
+  } else {                               // one pickup, two drops
+    const c1 = farFrom(customers, r, 60);
+    stops = [pickStop(r), dropStop(c1), dropStop(farFrom(customers, c1, 40))];
+  }
+  let total = 0, prev = null;
+  for (const st of stops){ if (prev) total += dist(prev, st); prev = st; }
+  const extra = stops.length - 2;
+  return {id: game.orderId++, stops, si: 0, d: total,
+    pay: Math.round(18 + total*0.22 + extra*22),
+    limit: Math.round(40 + total/4.5 + extra*12)};
 }
 function refillOrders(){
   while (game.avail.length < 3) game.avail.push(makeOrder());
@@ -551,18 +674,36 @@ function refillOrders(){
 function acceptOrder(i){
   if (game.active) return;
   const o = game.avail.splice(i,1)[0];
-  o.phase = 'pick'; o.left = o.limit; game.active = o; game.timeLeft = o.limit;
+  o.si = 0; game.active = o; game.timeLeft = o.limit;
   refillOrders();
-  toast('قبلت الطلب.. روح ' + o.r.name);
+  sfx('ding');
+  const first = o.stops[0];
+  toast(game.tutDone ? 'قبلت الطلب.. روح ' + first.name : 'تمام! الخط البرتقالي بيوديك لـ ' + first.name);
   closePhone();
+}
+function reachStop(){
+  const o = game.active, s = o.stops[o.si];
+  o.si++;
+  game.timeLeft = Math.max(game.timeLeft, 12);
+  if (o.si >= o.stops.length){ completeDrop(); return; }
+  const n = o.stops[o.si];
+  sfx('pick');
+  if (n.kind === 'pick') toast(game.tutDone ? 'استلمت.. روح ' + n.name : 'تمام! روح ' + n.name + ' كمان');
+  else toast(game.tutDone ? (s.kind === 'pick' ? 'استلمت الأكل.. وصّل لـ ' + n.name : 'تم التسليم.. وصّل لـ ' + n.name) : 'تمام! دلوقتي الخط الأخضر بيوديك للعميل');
 }
 function completeDrop(){
   const o = game.active;
   const tip = Math.round(Math.max(0, game.timeLeft) / o.limit * 15);
-  const dmg = Math.min(20, game.damage * 4);
-  const total = Math.max(5, o.pay + tip - dmg);
-  game.money += total; game.delivered++; game.earned += total; game.dmgTotal += game.damage;
-  toast(`وصّلت! +${total} ج (بقشيش ${tip} · خصم تلف ${dmg})`);
+  const dmg = Math.min(20, game.damage * 4 * Math.max(0.2, 1 - 0.2*game.up.box));
+  const total = Math.max(5, Math.round(o.pay + tip - dmg));
+  game.money += total; game.delivered++; game.earned += total; game.best = Math.max(game.best, total);
+  const prevBest = game.best;
+  game.top = game.top.concat([total]).sort((a,b)=>b-a).slice(0,5);
+  sfx('coin');
+  const msg = `+${total} ج (بقشيش ${tip} · خصم تلف ${Math.round(dmg)})`;
+  toast(game.tutDone ? msg : msg + ' · كده عرفت تلعب! الترقيات في الموبايل 🛠️');
+  game.tutDone = true; save();
+  if (total > (game.onlineBest || 0)){ game.onlineBest = total; submitScore(total); }
   game.active = null; game.damage = 0;
 }
 function failOrder(){
@@ -575,29 +716,30 @@ let toastT = 0;
 function toast(msg){ const t = $('toast'); t.textContent = msg; t.classList.add('show'); toastT = 2.6; }
 function updateHud(){
   $('money').textContent = Math.round(game.money).toLocaleString('ar-EG') + ' ج';
-  $('timer').textContent = game.active ? Math.max(0, Math.ceil(game.timeLeft)) + ' ث' : '--';
+  const o = game.active, s = o ? o.stops[o.si] : null;
+  $('timer').textContent = o ? Math.max(0, Math.ceil(game.timeLeft)) + ' ث' : '--';
   const st = $('status');
-  if (game.active){
+  if (o){
+    const left = o.stops.length - o.si;
     st.style.display = 'block';
-    st.textContent = game.active.phase === 'pick' ? '🍔 روح لـ ' + game.active.r.name : '🛵 وصّل الأكل للعميل';
+    st.textContent = (s.kind === 'pick' ? '🍔 روح لـ ' : '🛵 وصّل لـ ') + s.name + (left > 1 ? ' · باقي ' + (left-1) : '');
   } else st.style.display = 'none';
-  const tgt = game.active ? (game.active.phase === 'pick' ? game.active.r : game.active.c) : null;
   const arrow = $('arrow');
-  if (tgt){
+  if (s){
     arrow.style.display = 'block';
-    const ang = Math.atan2(tgt.x - bike.x, tgt.z - bike.z) - bike.a;
+    const ang = Math.atan2(s.x - bike.x, s.z - bike.z) - bike.a;
     arrow.firstElementChild.style.transform = `rotate(${-ang}rad)`;
   } else arrow.style.display = 'none';
-  pickupMarker.visible = !!(game.active && game.active.phase === 'pick');
-  dropMarker.visible = !!(game.active && game.active.phase === 'drop');
-  if (pickupMarker.visible) pickupMarker.position.set(game.active.r.x, 0, game.active.r.z);
-  if (dropMarker.visible) dropMarker.position.set(game.active.c.x, 0, game.active.c.z);
+  pickupMarker.visible = !!(s && s.kind === 'pick');
+  dropMarker.visible = !!(s && s.kind === 'drop');
+  if (pickupMarker.visible) pickupMarker.position.set(s.x, 0, s.z);
+  if (dropMarker.visible) dropMarker.position.set(s.x, 0, s.z);
   const tf = $('tfill');
-  if (game.active){ tf.style.width = (Math.max(0, Math.min(1, game.timeLeft/game.active.limit))*100) + '%'; $('tcard').classList.toggle('low', game.timeLeft < 10); }
+  if (o){ tf.style.width = (Math.max(0, Math.min(1, game.timeLeft/o.limit))*100) + '%'; $('tcard').classList.toggle('low', game.timeLeft < 10); }
   else { tf.style.width = '0%'; $('tcard').classList.remove('low'); }
   $('hMoney').textContent = Math.round(game.money).toLocaleString('ar-EG') + ' ج';
-  $('hCount').textContent = game.delivered.toLocaleString('ar-EG') + ' توصيلة';
-  $('hName').textContent = game.active ? 'شغال على طلب' : (game.avail.length ? 'في ' + game.avail.length + ' طلبات' : 'جاهز تشتغل؟');
+  $('hCount').textContent = game.delivered.toLocaleString('ar-EG') + ' توصيلة · ' + clockText();
+  $('hName').textContent = o ? 'شغال على طلب' : (game.avail.length ? 'في ' + game.avail.length + ' طلبات' : 'جاهز تشتغل؟');
   const b = $('badge'); b.textContent = game.avail.length; b.style.display = game.avail.length ? 'inline-block' : 'none';
 }
 
@@ -631,10 +773,10 @@ function drawWorld(ctx, W, H, s, rot){
   for (const c of customers){ const p = P(c.x,c.z); ctx.beginPath(); ctx.arc(p[0],p[1],3.5,0,7); ctx.fill(); }
   // active target
   if (game.active){
-    const t = game.active.phase === 'pick' ? game.active.r : game.active.c;
+    const t = game.active.stops[game.active.si];
     const p = P(t.x, t.z);
     const pulse = (performance.now() % 1000) / 1000;
-    ctx.strokeStyle = game.active.phase === 'pick' ? '#ffb020' : '#3ddc84';
+    ctx.strokeStyle = t.kind === 'pick' ? '#ffb020' : '#3ddc84';
     ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(p[0],p[1],6 + pulse*10,0,7); ctx.stroke();
   }
   // bike
@@ -663,14 +805,15 @@ function openApp(name){
 }
 function renderOrders(){
   let html = '';
-  if (game.active){
-    const o = game.active;
-    html += `<div class="row on"><b>طلب نشط من ${o.r.name}</b><small>${o.phase === 'pick' ? 'روح المطعم واستلم الأكل' : 'وصّل للعميل'} · ${o.pay} ج أساسي</small></div>`;
+  const o = game.active;
+  if (o){
+    const s = o.stops[o.si];
+    html += `<div class="row on"><b>طلب شغال</b><small>${s.kind === 'pick' ? 'روح ' + s.name + ' واستلم' : 'وصّل لـ ' + s.name} · باقي ${o.stops.length - o.si} محطة</small></div>`;
   }
   if (!game.avail.length){
     html += '<div class="row"><small>مفيش طلبات دلوقتي.. استنى شوية</small></div>';
   } else {
-    html += game.avail.map((o,i)=>`<div class="row"><b>${o.r.name} · ${o.r.sub}</b><small>المسافة ${Math.round(o.d)} م · ${o.pay} ج · ${o.limit} ثانية</small><button class="act" data-i="${i}" ${game.active ? 'disabled' : ''}>${game.active ? 'عندك طلب شغال' : 'اقبل الطلب'}</button></div>`).join('');
+    html += game.avail.map((o,i)=>`<div class="row"><b>${o.stops.map(x => x.name).join(' ← ')}</b><small>${o.stops.length - 1} محطات · ${Math.round(o.d)} م · ${o.pay} ج · ${o.limit} ثانية</small><button class="act" data-i="${i}" ${game.active ? 'disabled' : ''}>${game.active ? 'عندك طلب شغال' : 'اقبل الطلب'}</button></div>`).join('');
   }
   return html;
 }
@@ -684,20 +827,44 @@ function renderApp(){
     const all = restaurants.map(r => ({...r, t:'مطعم'})).concat(shops.map(s => ({...s, t:'محل'})));
     all.sort((a,b) => dist(bike,a) - dist(bike,b));
     body.innerHTML = all.map(r => `<div class="row"><b>${r.name}</b><small>${r.t}${r.sub ? ' · ' + r.sub : ''} · على بُعد ${Math.round(dist(bike,r))} م</small></div>`).join('');
+  } else if (appName === 'lb'){
+    body.innerHTML = '<div class="row"><small>بيحمّل اللوحة…</small></div>';
+    const local = game.top.map((v,i) => `<div class="stat"><span>${i+1}. جهازك</span><b>${v.toLocaleString('ar-EG')} ج</b></div>`).join('');
+    fetchLeaderboard().then(rows => {
+      if (appName !== 'lb') return;
+      if (!rows){
+        body.innerHTML = '<div class="row"><small>اللوحة الأونلاين مش متاحة دلوقتي، ده أفضل 5 على جهازك:</small></div>' + (local || '<div class="row"><small>لسه مفيش توصيلات</small></div>');
+        return;
+      }
+      body.innerHTML = rows.length
+        ? rows.map((r,i) => `<div class="stat" style="${FB.user && r.uid === FB.user.uid ? 'border-color:#ffb020' : ''}"><span>${i+1}. ${String(r.name).replace(/[<>&]/g,'')}</span><b>${Math.round(r.score).toLocaleString('ar-EG')} ج</b></div>`).join('')
+        : '<div class="row"><small>لسه مفيش نتايج، كن أول واحد 🏆</small></div>';
+    }).catch(() => {
+      if (appName === 'lb') body.innerHTML = '<div class="row"><small>تعذر تحميل اللوحة دلوقتي</small></div>' + local;
+    });
+  } else if (appName === 'upg'){
+    body.innerHTML = upgHTML();
   } else if (appName === 'stats'){
     body.innerHTML = `
       <div class="stat"><span>التوصيلات المكتملة</span><b>${game.delivered}</b></div>
       <div class="stat"><span>إجمالي الأرباح</span><b>${Math.round(game.earned).toLocaleString('ar-EG')} ج</b></div>
       <div class="stat"><span>الرصيد الحالي</span><b>${Math.round(game.money).toLocaleString('ar-EG')} ج</b></div>
       <div class="stat"><span>خبطات الموتوسيكل</span><b>${game.dmgTotal}</b></div>
-      <div class="stat"><span>طلبات في الانتظار</span><b>${game.avail.length}</b></div>`;
+      <div class="stat"><span>طلبات في الانتظار</span><b>${game.avail.length}</b></div>
+      <div class="stat"><span>أفضل 5 توصيلات</span><b>${game.top.length ? game.top.map(v => v.toLocaleString('ar-EG')).join(' · ') : '—'}</b></div>
+      <div class="stat"><span>أفضل توصيلة</span><b>${Math.round(game.best).toLocaleString('ar-EG')} ج</b></div>
+      <div class="stat"><span>الساعة في المدينة</span><b>${clockText()}</b></div>
+      <button class="act" id="resetSave" style="background:#3a2030;color:#ffb3b3">امسح التقدم</button>`;
   }
 }
 $('home').addEventListener('click', e => { const t = e.target.closest('.tile'); if (t) openApp(t.dataset.app); });
 $('back').onclick = showHome;
 $('appbody').addEventListener('click', e => {
+  if (e.target.id === 'resetSave'){ if (confirm('تمسح كل التقدم والترقيات؟')) resetSave(); return; }
   const b = e.target.closest('button.act');
-  if (b && !game.active) acceptOrder(+b.dataset.i);
+  if (!b) return;
+  if (b.dataset.up){ buyUp(b.dataset.up); return; }
+  if (!game.active) acceptOrder(+b.dataset.i);
 });
 function openPhone(app){
   phoneOpen = true;
@@ -713,14 +880,16 @@ $('mini').addEventListener('click', () => { if (game.started) togglePhone(); });
 setInterval(() => {
   if (!phoneOpen) return;
   updateClock();
-  if (appName === 'orders' || appName === 'shops' || appName === 'stats') renderApp();
+  if (appName === 'orders' || appName === 'shops' || appName === 'stats' || appName === 'upg') renderApp();
 }, 1000);
 
 // ---------- input ----------
 const CODES = ['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'];
 addEventListener('keydown', e => {
-  if (!game.started && e.code !== 'KeyP') return;
+  if (!game.started && e.code !== 'KeyP' && e.code !== 'KeyM') return;
   if (e.code === 'KeyP'){ togglePhone(); e.preventDefault(); return; }
+  if (e.code === 'KeyM'){ muted = !muted; if (engGain) engGain.gain.value = 0; toast(muted ? 'الصوت مقفول' : 'الصوت شغال'); e.preventDefault(); return; }
+  if (e.code === 'KeyH'){ sfx('horn'); e.preventDefault(); return; }
   if (e.code === 'KeyG'){ phoneOpen ? openApp('map') : openPhone('map'); e.preventDefault(); return; }
   if (e.code === 'Escape'){ if (phoneOpen) closePhone(); return; }
   if (CODES.includes(e.code)){ keys[e.code] = true; e.preventDefault(); }
@@ -757,14 +926,14 @@ function collideBike(){
         const m = Math.min(pl,pr,pt,pb);
         if (m === pl) bike.x = b.x0 - R; else if (m === pr) bike.x = b.x1 + R; else if (m === pt) bike.z = b.z0 - R; else bike.z = b.z1 + R;
       }
-      if (bike.v > 6){ game.damage++; toast('خبطة! الأكل اتخض'); }
+      if (bike.v > 6){ game.damage++; toast('خبطة! الأكل اتخض'); sfx('crash'); game.shake = 0.6; }
       bike.v *= 0.35;
     }
   }
   if (hitCD > 0) return;
   for (const c of cars){
     if (Math.hypot(bike.x - c.cx, bike.z - c.cz) < 2.6){
-      game.damage++; hitCD = 1.2; bike.v *= 0.3;
+      game.damage++; hitCD = 1.2; bike.v *= 0.3; sfx('crash'); game.shake = 0.8;
       toast('عربية خبطتك! الأكل اتخض');
       break;
     }
@@ -776,11 +945,12 @@ function update(dt){
   const left = keys.KeyA || keys.ArrowLeft, right = keys.KeyD || keys.ArrowRight;
   const turn = Math.max(-1, Math.min(1, (left ? 1 : 0) - (right ? 1 : 0) + touch.steer));
 
-  if (gas) bike.v = Math.min(MAX_V, bike.v + 14*dt);
+  if (gas) bike.v = Math.min(maxV(), bike.v + 14*dt);
   if (brake) bike.v = Math.max(-4, bike.v - (bike.v > 0 ? 26 : 8)*dt);
   if (!gas && !brake) bike.v *= (1 - 0.6*dt);
+  game.braking = brake && bike.v > 8;
   const speedF = Math.min(1, Math.abs(bike.v)/8);
-  bike.a += turn * 1.9 * speedF * dt * Math.sign(bike.v || 1);
+  bike.a += turn * 1.9 * (1 + 0.15*game.up.handle) * speedF * dt * Math.sign(bike.v || 1);
   bike.lean += ((turn * 0.35 * Math.min(1, Math.abs(bike.v)/10)) - bike.lean) * Math.min(1, 8*dt);
   bike.x += Math.sin(bike.a) * bike.v * dt;
   bike.z += Math.cos(bike.a) * bike.v * dt;
@@ -795,15 +965,13 @@ function update(dt){
   headlight.target.position.set(bike.x + Math.sin(bike.a)*12, 0, bike.z + Math.cos(bike.a)*12);
   headlight.target.updateMatrixWorld();
 
-  // timers & delivery phases
+  // timers & delivery stops
   if (game.active){
     game.timeLeft -= dt;
     if (game.timeLeft <= 0) failOrder();
-    else if (game.active.phase === 'pick' && dist(bike, game.active.r) < PICK_R){
-      game.active.phase = 'drop'; game.timeLeft = Math.max(game.timeLeft, 12);
-      toast('استلمت الأكل.. وصّل للعميل');
-    } else if (game.active && game.active.phase === 'drop' && dist(bike, game.active.c) < DROP_R){
-      game.active.left = game.timeLeft; completeDrop();
+    else {
+      const st = game.active.stops[game.active.si];
+      if (dist(bike, st) < (st.kind === 'pick' ? PICK_R : DROP_R)) reachStop();
     }
   }
   if (game.active) game.active.left = game.timeLeft;
@@ -811,7 +979,186 @@ function update(dt){
   if (toastT > 0){ toastT -= dt; if (toastT <= 0) $('toast').classList.remove('show'); }
 }
 
-// camera: follow bike; menu orbit before start
+// ---------- online leaderboard (optional Firebase) ----------
+const FB_CONFIG = {
+  apiKey: "AIzaSyD2G_eNiGLyktr6L-vNonULJhCLcxbx1jg",
+  authDomain: "moto-delivery-fec7c.firebaseapp.com",
+  projectId: "moto-delivery-fec7c",
+  storageBucket: "moto-delivery-fec7c.firebasestorage.app",
+  messagingSenderId: "657458293185",
+  appId: "1:657458293185:web:e4cf0dc731ddc706d26740"
+};
+const FB = {ok:false, db:null, uid:null, status:'off'};
+function loadScript(src){
+  return new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = src; sc.onload = res; sc.onerror = rej; document.head.appendChild(sc); });
+}
+async function initLeaderboard(){
+  try {
+    const base = 'https://cdnjs.cloudflare.com/ajax/libs/firebase/10.12.2/';
+    await loadScript(base + 'firebase-app-compat.js');
+    await loadScript(base + 'firebase-auth-compat.js');
+    await loadScript(base + 'firebase-firestore-compat.js');
+    if (!firebase.apps.length) firebase.initializeApp(FB_CONFIG);
+    FB.db = firebase.firestore(); FB.ok = true; FB.status = 'on';
+    firebase.auth().onAuthStateChanged(u => { FB.user = u || null; updateAuthUI(); });
+  } catch (e) { FB.ok = false; FB.status = 'off'; }
+  updateAuthUI();
+}
+function updateAuthUI(){
+  const b = $('gbtn'); if (!b) return;
+  if (!FB.ok){ b.textContent = 'اللوحة الأونلاين مش متاحة'; b.disabled = true; return; }
+  if (FB.user){ b.textContent = '✅ ' + (FB.user.displayName || 'سواق') + ' · تسجيل خروج'; b.disabled = false; }
+  else { b.textContent = '🔐 سجّل بجوجل عشان لوحة المتصدرين'; b.disabled = false; }
+}
+async function googleSignIn(){
+  if (!FB.ok) return;
+  if (FB.user){ try { await firebase.auth().signOut(); } catch (e) {} return; }
+  const p = new firebase.auth.GoogleAuthProvider();
+  p.setCustomParameters({prompt: 'select_account'});
+  try { await firebase.auth().signInWithPopup(p); }
+  catch (e){
+    if (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment'){
+      firebase.auth().signInWithRedirect(p);
+    } else if (e.code === 'auth/unauthorized-domain'){
+      toast('الدومين ده مش متضاف في Firebase (Authorized domains)');
+    } else if (e.code !== 'auth/popup-closed-by-user' && e.code !== 'auth/cancelled-popup-request'){
+      toast('تعذر تسجيل الدخول: ' + (e.code || 'خطأ'));
+    }
+  }
+}
+function submitScore(score){
+  if (!FB.ok) return;
+  if (!FB.user){ toast('سجّل بجوجل عشان توصل للوحة المتصدرين 🏆'); return; }
+  FB.db.collection('motoLeaderboard').doc(FB.user.uid).set({
+    uid: FB.user.uid, name: (FB.user.displayName || 'سواق').slice(0,16), score: Math.round(score),
+    t: firebase.firestore.FieldValue.serverTimestamp()
+  }).then(() => toast('اتسجلت في لوحة المتصدرين 🏆')).catch(() => {});
+}
+async function fetchLeaderboard(){
+  if (!FB.ok) return null;
+  const snap = await FB.db.collection('motoLeaderboard').orderBy('score', 'desc').limit(10).get();
+  return snap.docs.map(d => d.data());
+}
+
+// ---------- sound ----------
+let AC = null, master = null, muted = false, engOsc = null, engGain = null, engFilt = null;
+function audioInit(){
+  if (AC){ if (AC.state === 'suspended') AC.resume(); return; }
+  try {
+    AC = new (window.AudioContext || window.webkitAudioContext)();
+    master = AC.createGain(); master.gain.value = 0.5; master.connect(AC.destination);
+    engOsc = AC.createOscillator(); engOsc.type = 'sawtooth';
+    engFilt = AC.createBiquadFilter(); engFilt.type = 'lowpass'; engFilt.frequency.value = 500;
+    engGain = AC.createGain(); engGain.gain.value = 0;
+    engOsc.connect(engFilt); engFilt.connect(engGain); engGain.connect(master); engOsc.start();
+  } catch (e) { AC = null; }
+}
+function tone(freq, dur, type, vol, when){
+  if (!AC || muted) return;
+  const o = AC.createOscillator(), g = AC.createGain(), t = AC.currentTime + (when || 0);
+  o.type = type; o.frequency.value = freq;
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + 0.05);
+}
+function noiseBurst(dur, vol){
+  if (!AC || muted) return;
+  const n = Math.floor(AC.sampleRate*dur), buf = AC.createBuffer(1, n, AC.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) d[i] = (Math.random()*2 - 1) * (1 - i/n);
+  const s = AC.createBufferSource(); s.buffer = buf;
+  const g = AC.createGain(); g.gain.value = vol; s.connect(g); g.connect(master); s.start();
+}
+function sfx(name){
+  switch (name){
+    case 'ding': tone(988, 0.25, 'sine', 0.25); tone(1319, 0.35, 'sine', 0.2, 0.12); break;
+    case 'coin': tone(1568, 0.12, 'triangle', 0.2); tone(2093, 0.2, 'triangle', 0.18, 0.08); break;
+    case 'crash': noiseBurst(0.35, 0.7); tone(90, 0.3, 'sine', 0.5); break;
+    case 'horn': tone(392, 0.5, 'square', 0.1); tone(466, 0.5, 'square', 0.1); break;
+    case 'pick': tone(660, 0.1, 'sine', 0.25); tone(880, 0.15, 'sine', 0.2, 0.1); break;
+  }
+}
+function engineUpdate(){
+  if (!engOsc) return;
+  const sp = Math.abs(bike.v), now = AC.currentTime;
+  engOsc.frequency.setTargetAtTime(55 + sp*9, now, 0.05);
+  engFilt.frequency.setTargetAtTime(400 + sp*40, now, 0.1);
+  engGain.gain.setTargetAtTime((muted || !game.started) ? 0 : 0.03 + sp*0.004, now, 0.1);
+}
+
+// ---------- dust & day/night ----------
+const dust = [], dustGeo = new THREE.SphereGeometry(0.5, 6, 5);
+const dustMat = new THREE.MeshBasicMaterial({color: 0xb8b2a6, transparent: true, opacity: 0.35, depthWrite: false});
+for (let i = 0; i < 24; i++){ const m = new THREE.Mesh(dustGeo, dustMat); m.visible = false; scene.add(m); dust.push({m, life: 0, vx: 0, vy: 0, vz: 0}); }
+let dustI = 0, dustT = 0, dayT = 0.45;
+const DAY = new THREE.Color(0x9cc8f0), NIGHT = new THREE.Color(0x0a1224);
+function spawnDust(){
+  const p = dust[dustI++ % dust.length];
+  p.m.visible = true;
+  p.m.position.set(bike.x - Math.sin(bike.a)*1.2 + (Math.random()-0.5), 0.4, bike.z - Math.cos(bike.a)*1.2 + (Math.random()-0.5));
+  p.vx = (Math.random()-0.5)*1.5; p.vz = (Math.random()-0.5)*1.5; p.vy = 1 + Math.random(); p.life = 0.8;
+}
+function stepFx(dt){
+  dayT = (dayT + dt/300) % 1;                       // full day ~5 minutes
+  const k = 0.5 - 0.5*Math.cos(dayT*Math.PI*2);     // 0 = midnight, 1 = noon
+  sun.intensity = 0.15 + 0.95*k;
+  hemi.intensity = 0.25 + 0.55*k;
+  headlight.intensity = 0.25 + 1.3*(1 - k);
+  const sky = new THREE.Color().copy(NIGHT).lerp(DAY, k);
+  scene.background.copy(sky); scene.fog.color.copy(sky);
+  if (game.braking && !phoneOpen){ dustT -= dt; if (dustT <= 0){ spawnDust(); dustT = 0.05; } }
+  for (const p of dust){
+    if (p.life <= 0) continue;
+    p.life -= dt;
+    p.m.position.x += p.vx*dt; p.m.position.y += p.vy*dt; p.m.position.z += p.vz*dt;
+    p.m.scale.setScalar(Math.max(0.05, p.life*1.4));
+    if (p.life <= 0) p.m.visible = false;
+  }
+  engineUpdate();
+  const fov = 60 + 8*Math.min(1, Math.abs(bike.v)/MAX_V);
+  if (Math.abs(camera.fov - fov) > 0.05){ camera.fov = fov; camera.updateProjectionMatrix(); }
+}
+function clockText(){
+  const h = (dayT*24 + 0) % 24, hh = Math.floor(h), mm = Math.floor((h - hh)*60);
+  return String(hh).padStart(2,'0') + ':' + String(mm).padStart(2,'0');
+}
+
+// ---------- save & upgrades ----------
+const SAVE_KEY = 'motoDelivery.save.v1';
+function save(){
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify({money:game.money, up:game.up, delivered:game.delivered, earned:game.earned, best:game.best, top:game.top, tutDone:game.tutDone, dayT})); } catch (e) {}
+}
+function load(){
+  try {
+    const d = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null');
+    if (!d) return;
+    game.money = d.money || 0; game.delivered = d.delivered || 0; game.earned = d.earned || 0;
+    game.best = d.best || 0; game.tutDone = !!d.tutDone; game.top = Array.isArray(d.top) ? d.top.slice(0,5) : [];
+    game.up = Object.assign({speed:0, handle:0, box:0}, d.up || {});
+    if (typeof d.dayT === 'number') dayT = d.dayT;
+  } catch (e) {}
+}
+function resetSave(){
+  try { localStorage.removeItem(SAVE_KEY); } catch (e) {}
+  game.money = 0; game.delivered = 0; game.earned = 0; game.best = 0; game.top = []; game.tutDone = false; game.up = {speed:0, handle:0, box:0};
+  game.active = null; game.avail = []; refillOrders(); updateHud(); renderApp();
+  toast('اتمسح التقدم، ابدأ من جديد');
+}
+const UPG = [['speed','🏍️ المحرك','سرعة قصوى أعلى'],['handle','🛞 الكاوتش','لف أسرع وأدق'],['box','📦 الشنطة','تلف أقل للأكل']];
+function upgCost(k){ return Math.round(180 * Math.pow(game.up[k] + 1, 1.4)); }
+function upgHTML(){
+  return UPG.map(([k,n,d]) => {
+    const lv = game.up[k], max = lv >= 4, cost = upgCost(k);
+    return `<div class="row"><b>${n} · مستوى ${lv}/4</b><small>${d}</small><button class="act" data-up="${k}" ${(max || game.money < cost) ? 'disabled' : ''}>${max ? 'وصل للحد الأقصى' : 'اشتري بـ ' + cost.toLocaleString('ar-EG') + ' ج'}</button></div>`;
+  }).join('');
+}
+function buyUp(k){
+  if (game.up[k] >= 4) return;
+  const cost = upgCost(k);
+  if (game.money < cost) return;
+  game.money -= cost; game.up[k]++; sfx('coin'); save();
+  toast('اتركّب الترقية ✅'); updateHud(); renderApp();
+}
+
+// ---------- camera ----------
 function updateCamera(dt){
   if (!game.started){
     camT += dt * 0.05;
@@ -824,6 +1171,11 @@ function updateCamera(dt){
   camera.position.x += (tx - camera.position.x) * Math.min(1, 6*dt);
   camera.position.z += (tz - camera.position.z) * Math.min(1, 6*dt);
   camera.position.y += (5.2 - camera.position.y) * Math.min(1, 6*dt);
+  if (game.shake > 0){
+    game.shake = Math.max(0, game.shake - dt*2.5);
+    const s = game.shake*0.5;
+    camera.position.x += (Math.random()-0.5)*s; camera.position.y += (Math.random()-0.5)*s;
+  }
   camera.lookAt(bike.x + Math.sin(bike.a)*4, 1.6, bike.z + Math.cos(bike.a)*4);
   sun.position.set(bike.x + 120, 180, bike.z + 60);
   sun.target.position.set(bike.x, 0, bike.z); sun.target.updateMatrixWorld();
@@ -843,7 +1195,8 @@ function frame(now){
   const paused = !game.started || phoneOpen;
   if (!paused) update(dt);
   updateCars(dt);
-  updateRoute(now/1000, dt);
+  updateRoute(now/1000);
+  stepFx(dt);
   updateCamera(dt);
   if (game.started){
     hudT += dt;
@@ -865,16 +1218,17 @@ function frame(now){
 
 function showMenu(){ if (!game.started) $('menu').classList.add('show'); }
 function startGame(){
-  game.started = true; game.money = 0; game.damage = 0; game.active = null; game.avail = [];
-  game.delivered = 0; game.earned = 0; game.dmgTotal = 0;
+  audioInit();
+  game.started = true; game.active = null; game.avail = []; game.damage = 0;
   bike.x = -HALF + 2*BLOCK; bike.z = -HALF + 2*BLOCK; bike.a = 0; bike.v = 0; bike.lean = 0;
   refillOrders();
   $('menu').classList.remove('show');
   $('mini').style.display = 'block';
-  toast('اضغط الخريطة الصغيرة أو P عشان تفتح الموبايل وتقبل طلب');
+  toast(game.tutDone ? 'اقبل طلب من الموبايل (P) وابدأ' : 'أهلاً! افتح الموبايل بـ P أو من الخريطة الصغيرة واقبل أول طلب');
   updateHud();
 }
 $('play').onclick = startGame;
+$('gbtn').onclick = googleSignIn;
 
 // splash (intro) -> menu
 (function(){
@@ -889,7 +1243,9 @@ $('play').onclick = startGame;
   setTimeout(end, 6400);
 })();
 
+load();
 updateHud();
+initLeaderboard();
 requestAnimationFrame(frame);
 })();
 </script>
