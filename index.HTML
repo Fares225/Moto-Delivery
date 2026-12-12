@@ -3,7 +3,6 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<link rel="icon" href="moto-delivery-logo.png">
 <title>Moto Delivery</title>
 <style>
 :root{--ink:#f3f5fa;--mut:#9fb0c8;--acc:#ffb020;--ok:#3ddc84;--bad:#ff5a5a;--line:rgba(255,255,255,.1);--glass:rgba(10,15,26,.66)}
@@ -704,7 +703,8 @@ function completeDrop(){
   const msg = `+${total} ج (بقشيش ${tip} · خصم تلف ${Math.round(dmg)})`;
   toast(game.tutDone ? msg : msg + ' · كده عرفت تلعب! الترقيات في الموبايل 🛠️');
   game.tutDone = true; save();
-  if (total > (game.onlineBest || 0)){ game.onlineBest = total; submitScore(total); }
+  // sanity cap: a real delivery can't pay more than ~400 ج
+  if (total <= 400 && total > (game.onlineBest || 0)){ game.onlineBest = total; submitScore(total); }
   game.active = null; game.damage = 0;
 }
 function failOrder(){
